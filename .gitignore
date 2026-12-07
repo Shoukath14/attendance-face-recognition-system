@@ -21,6 +21,9 @@ Thumbs.db
 .vscode/
 .idea/
 *.exe
+*.pptx
+~$*
+scripts/generate_ppt.py
 .agent/
 docs/0*
 

@@ -92,6 +92,8 @@ def _estimate_pose(landmarks: np.ndarray) -> tuple[float, float]:
     left_eye = landmarks[0]
     right_eye = landmarks[1]
     nose = landmarks[2]
+    left_mouth = landmarks[3]
+    right_mouth = landmarks[4]
 
     eye_center = (left_eye + right_eye) / 2.0
     eye_width = float(np.linalg.norm(right_eye - left_eye))
@@ -104,9 +106,16 @@ def _estimate_pose(landmarks: np.ndarray) -> tuple[float, float]:
     yaw_ratio = (right_dist - left_dist) / (right_dist + left_dist + 1e-6)
     yaw_deg = yaw_ratio * 90.0
 
-    # Pitch: how much the nose is above/below the eye-center line, relative to face size
-    nose_drop = nose[1] - eye_center[1]
-    pitch_deg = math.degrees(math.atan2(nose_drop, eye_width))
+    # Pitch: vertical position of nose between eyes and mouth (~0.50 when level)
+    mouth_center = (left_mouth + right_mouth) / 2.0
+    eye_to_mouth = float(mouth_center[1] - eye_center[1])
+    if eye_to_mouth > 1e-3:
+        nose_ratio = float(nose[1] - eye_center[1]) / eye_to_mouth
+        pitch_deg = (nose_ratio - 0.50) * 90.0
+    else:
+        # Fallback if mouth landmarks are absent (neutral frontal template ~29.75 deg)
+        nose_drop = float(nose[1] - eye_center[1])
+        pitch_deg = math.degrees(math.atan2(nose_drop, eye_width)) - 29.75
 
     return yaw_deg, pitch_deg
 

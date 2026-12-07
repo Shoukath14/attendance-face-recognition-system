@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from app.config import QualityThresholds  # noqa: E402
 from app.types import Detection  # noqa: E402
-from app.vision.quality import QualityGate  # noqa: E402
+from app.vision.align import ARCFACE_TEMPLATE  # noqa: E402
+from app.vision.quality import QualityGate, _estimate_pose  # noqa: E402
 
 
 def _make_thresholds() -> QualityThresholds:
@@ -103,3 +104,10 @@ def test_report_has_hint_on_failure() -> None:
     report = gate.assess(frame, det)
     if not report.passed:
         assert report.hint is not None and len(report.hint) > 0
+
+
+def test_frontal_arcface_template_pose_near_zero() -> None:
+    """Canonical frontal landmarks should estimate ~0 deg yaw and pitch."""
+    yaw, pitch = _estimate_pose(ARCFACE_TEMPLATE)
+    assert abs(yaw) < 5.0
+    assert abs(pitch) < 5.0

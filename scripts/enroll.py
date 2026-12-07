@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+import threading
+import time
 from pathlib import Path
 
 import cv2
@@ -76,64 +78,98 @@ def main(args: argparse.Namespace) -> None:
     logger.info("Enrollment window open for '%s' (%s). Press Esc or Q to cancel.", args.name, args.roll_no)
     service.reset()
 
+    from app.types import EnrollmentProgress, EnrollmentResult
+
+    state_lock = threading.Lock()
+    shared_progress = EnrollmentProgress(state="waiting", progress=0.0, hint="Look at the camera")
+    shared_result: EnrollmentResult | None = None
+    stop_worker = threading.Event()
+
+    def _worker() -> None:
+        nonlocal shared_progress, shared_result
+        last_fid = -1
+        while not stop_worker.is_set():
+            fd = reader.read()
+            if fd is None or fd.frame_id == last_fid:
+                time.sleep(0.01)
+                continue
+            last_fid = fd.frame_id
+            prog = service.process_frame(fd.image)
+            res: EnrollmentResult | None = None
+            if prog.state == "ready":
+                res = service.enroll_best(args.name, args.roll_no)
+                if res.success:
+                    logger.info("[OK] %s", res.message)
+                else:
+                    logger.warning("[FAIL] %s", res.message)
+                    service.reset()
+            with state_lock:
+                shared_progress = prog
+                if res is not None:
+                    shared_result = res
+            if res is not None and res.success:
+                break
+
+    worker_thread = threading.Thread(target=_worker, name="EnrollWorker", daemon=True)
+    worker_thread.start()
+    window_created = False
+
     try:
         while True:
-            # Check if user closed the window via 'X' button
-            if cv2.getWindowProperty("Enrollment", cv2.WND_PROP_VISIBLE) < 1:
-                # If window was created once and closed with X, exit cleanly
-                try:
-                    # In OpenCV, getWindowProperty returns -1 or 0 when closed
-                    pass
-                except Exception:
-                    break
-
             fd = reader.read()
             if fd is None:
                 frame = np.zeros((480, 640, 3), dtype=np.uint8)
                 cv2.putText(frame, "Waiting for Camera...", (150, 220), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 200, 255), 2)
                 cv2.putText(frame, "Press ESC or Q to Exit", (170, 270), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (200, 200, 200), 1)
                 cv2.imshow("Enrollment", frame)
+                window_created = True
                 k = cv2.waitKey(30) & 0xFF
                 if k in (27, ord("q"), ord("Q")):
                     print("Enrollment cancelled.")
                     break
-                # Also check window close
-                if cv2.getWindowProperty("Enrollment", cv2.WND_PROP_VISIBLE) < 1:
+                if window_created and cv2.getWindowProperty("Enrollment", cv2.WND_PROP_VISIBLE) < 1:
                     print("Window closed by user.")
                     break
                 continue
 
             frame = fd.image.copy()
-            progress = service.process_frame(frame)
-            frame = draw_enroll_guide(frame, progress.hint, progress.progress)
+            with state_lock:
+                progress = shared_progress
+                result = shared_result
+                if result is not None and not result.success:
+                    shared_result = None
+
+            if result is not None and result.success:
+                print(f"[OK] {result.message}")
+                green = np.zeros_like(frame)
+                green[:, :] = (0, 220, 60)
+                cv2.addWeighted(frame, 0.4, green, 0.6, 0, frame)
+                cv2.putText(frame, "ENROLLED!", (frame.shape[1] // 2 - 90, frame.shape[0] // 2),
+                            cv2.FONT_HERSHEY_SIMPLEX, 1.5, (255, 255, 255), 3)
+                cv2.imshow("Enrollment", frame)
+                cv2.waitKey(2000)
+                break
+
+            hint = progress.hint
+            if result is not None and not result.success:
+                print(f"[FAIL] {result.message}")
+                hint = result.message
+
+            frame = draw_enroll_guide(frame, hint, progress.progress)
             cv2.imshow("Enrollment", frame)
+            window_created = True
             key = cv2.waitKey(1) & 0xFF
 
             if key in (27, ord("q"), ord("Q")):
                 print("Enrollment cancelled.")
                 break
 
-            if cv2.getWindowProperty("Enrollment", cv2.WND_PROP_VISIBLE) < 1:
+            if window_created and cv2.getWindowProperty("Enrollment", cv2.WND_PROP_VISIBLE) < 1:
                 print("Window closed by user.")
                 break
-
-            if progress.state == "ready":
-                result = service.enroll_best(args.name, args.roll_no)
-                if result.success:
-                    print(f"[OK] {result.message}")
-                    # Flash green
-                    green = np.zeros_like(frame)
-                    green[:, :] = (0, 220, 60)
-                    cv2.addWeighted(frame, 0.4, green, 0.6, 0, frame)
-                    cv2.putText(frame, "ENROLLED!", (frame.shape[1]//2 - 90, frame.shape[0]//2),
-                                cv2.FONT_HERSHEY_SIMPLEX, 1.5, (255, 255, 255), 3)
-                    cv2.imshow("Enrollment", frame)
-                    cv2.waitKey(2000)
-                    break
-                else:
-                    print(f"[FAIL] {result.message}")
-                    service.reset()
     finally:
+        stop_worker.set()
+        worker_thread.join(timeout=3.0)
         reader.stop()
         cv2.destroyAllWindows()
 
