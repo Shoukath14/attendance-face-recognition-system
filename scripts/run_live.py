@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import io
 import logging
 import sys
 import threading
 import time
+import wave
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 # Allow running from project root
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -112,12 +115,32 @@ def main(args: argparse.Namespace) -> None:
     celebration_roll: str = ""
     seen_confirmed_ids: set[int] = set()
 
+    def _build_beep_wav(freq_hz: float = 1000.0, duration_s: float = 0.9, sample_rate: int = 22050) -> bytes:
+        """Build an in-memory PCM WAV beep so it plays through standard Windows audio output."""
+        t = np.linspace(0.0, duration_s, int(sample_rate * duration_s), endpoint=False)
+        wave_data = (0.45 * np.sin(2.0 * np.pi * freq_hz * t) * 32767.0).astype(np.int16)
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sample_rate)
+            wf.writeframes(wave_data.tobytes())
+        return buf.getvalue()
+
+    _beep_wav = _build_beep_wav()
+
     def play_beep() -> None:
         try:
             import winsound
-            winsound.Beep(1200, 800)  # 1200 Hz tone for ~0.8-1.0 sec
+
+            winsound.PlaySound(_beep_wav, winsound.SND_MEMORY)
         except Exception:
-            pass
+            try:
+                import winsound
+
+                winsound.Beep(1000, 900)
+            except Exception as exc:
+                logger.debug("Beep playback failed: %s", exc)
 
     try:
         while True:
