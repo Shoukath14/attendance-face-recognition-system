@@ -61,6 +61,14 @@ class TestStudentRepo:
         repo = StudentRepo(db_path)
         assert repo.get_by_id(9999) is None
 
+    def test_get_by_roll_no(self, db_path: Path) -> None:
+        repo = StudentRepo(db_path)
+        repo.add("R101", "Alice")
+        found = repo.get_by_roll_no("R101")
+        assert found is not None
+        assert found["name"] == "Alice"
+        assert repo.get_by_roll_no("NOPE") is None
+
 
 # ---------------------------------------------------------------------------
 # EmbeddingRepo

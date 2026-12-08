@@ -40,6 +40,11 @@ class StudentRepo:
             row = conn.execute("SELECT * FROM students WHERE id = ?", (student_id,)).fetchone()
             return dict(row) if row else None
 
+    def get_by_roll_no(self, roll_no: str) -> dict | None:
+        with self._conn() as conn:
+            row = conn.execute("SELECT * FROM students WHERE roll_no = ?", (roll_no,)).fetchone()
+            return dict(row) if row else None
+
     def get_all_active(self) -> list[dict]:
         with self._conn() as conn:
             rows = conn.execute("SELECT * FROM students WHERE active = 1 ORDER BY name").fetchall()

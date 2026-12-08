@@ -168,30 +168,39 @@ with tab_cam:
         if not name_cam.strip() or not roll_cam.strip():
             st.error("Please provide both Full Name and Roll Number.")
         else:
-            cmd = [
-                sys.executable,
-                "scripts/enroll.py",
-                "--name",
-                name_cam.strip(),
-                "--roll-no",
-                roll_cam.strip(),
-                "--config",
-                "config.yaml",
-                "--source",
-                str(st.session_state.cam_source),
-                "--rotate",
-                str(st.session_state.cam_rotate),
-            ]
-            st.info(
-                f"Launching camera window using source `{st.session_state.cam_source}`...\n"
-                "Look at your camera until the oval guide turns green, or press **ESC**/**Q** to close."
+            existing_by_roll = next(
+                (s for s in student_repo.get_all_active() if s["roll_no"] == roll_cam.strip()), None
             )
-            try:
-                proc = subprocess.Popen(cmd)
-                st.session_state.enroll_proc = proc
-                st.rerun()
-            except Exception as exc:
-                st.error(f"Failed to launch enrollment: {exc}")
+            if existing_by_roll is not None:
+                st.error(
+                    f"❌ Roll number `{roll_cam.strip()}` is already used by **{existing_by_roll['name']}**. "
+                    "Please enter a unique Roll Number (or delete the existing student below first)."
+                )
+            else:
+                cmd = [
+                    sys.executable,
+                    "scripts/enroll.py",
+                    "--name",
+                    name_cam.strip(),
+                    "--roll-no",
+                    roll_cam.strip(),
+                    "--config",
+                    "config.yaml",
+                    "--source",
+                    str(st.session_state.cam_source),
+                    "--rotate",
+                    str(st.session_state.cam_rotate),
+                ]
+                st.info(
+                    f"Launching camera window using source `{st.session_state.cam_source}`...\n"
+                    "Look at your camera until the oval guide turns green, or press **ESC**/**Q** to close."
+                )
+                try:
+                    proc = subprocess.Popen(cmd)
+                    st.session_state.enroll_proc = proc
+                    st.rerun()
+                except Exception as exc:
+                    st.error(f"Failed to launch enrollment: {exc}")
 
 with tab_photo:
     p_name, p_roll = st.columns(2)

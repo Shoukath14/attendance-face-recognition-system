@@ -113,6 +113,15 @@ class EnrollmentService:
     def _do_enroll(self, name: str, roll_no: str, frame: np.ndarray, det: Detection) -> EnrollmentResult:
         from app.vision.align import align_face
 
+        # Roll number uniqueness guard (check BEFORE overwriting thumbnail!)
+        if hasattr(self._repos[0], "get_by_roll_no"):
+            existing_roll = self._repos[0].get_by_roll_no(roll_no)
+            if existing_roll is not None:
+                return EnrollmentResult(
+                    success=False,
+                    message=f"Roll number '{roll_no}' is already enrolled as '{existing_roll['name']}'",
+                )
+
         # Liveness
         live = self._liveness.check(frame, det)
         if not live.is_real:
